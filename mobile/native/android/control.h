@@ -8,6 +8,7 @@
 struct Utf8 {
     std::string storage; const char* chars;
     Utf8(JNIEnv* e,jstring text) {
+        if(!text){chars=storage.c_str();return;}
         const auto input=e->GetStringChars(text,nullptr);const auto size=e->GetStringLength(text);
         if(input) for(jsize i=0;i<size;++i) {
             uint32_t cp=input[i];

@@ -17,8 +17,12 @@ data class LocalAudio(val samples: FloatArray, val sampleRate: Int)
 data class Transcript(val text: String, val final: Boolean, val progress: Float)
 interface LocalEngine {
     suspend fun design(model: PhoneModel,text: String,instruction: String,seed: Long,progress: (Float)->Unit = {}): LocalAudio = throw ClientFailure("mobile.local.model_incompatible")
+    /** Voice design with an explicit language hint; OmniVoice uses it, other runtimes ignore it. */
+    suspend fun design(model: PhoneModel,text: String,instruction: String,seed: Long,language: String?,progress: (Float)->Unit): LocalAudio = design(model,text,instruction,seed,progress)
     suspend fun synthesize(model: PhoneModel, text: String, speaker: Int = 0, speed: Float = 1f, language: String? = null, progress: (Float)->Unit = {}): LocalAudio
     suspend fun clone(model: PhoneModel, text: String, reference: LocalAudio, referenceText: String, progress: (Float)->Unit = {}): LocalAudio
+    /** Voice cloning with an explicit language hint; OmniVoice uses it, other runtimes ignore it. */
+    suspend fun clone(model: PhoneModel, text: String, reference: LocalAudio, referenceText: String, language: String?, progress: (Float)->Unit): LocalAudio = clone(model,text,reference,referenceText,progress)
     suspend fun transcribe(model: PhoneModel, audio: LocalAudio, progress: (Float)->Unit = {}): String
     suspend fun transcribeSegments(model: PhoneModel, audio: LocalAudio, progress: (Float)->Unit = {}): List<SpeechSegment> {
         val text=transcribe(model,audio,progress).trim()
@@ -26,6 +30,18 @@ interface LocalEngine {
     }
     fun streamTranscribe(model: PhoneModel, audio: Flow<LocalAudio>): Flow<Transcript>
     suspend fun translate(model: PhoneModel, text: String, targetLanguage: String, progress: (Float)->Unit = {}): String
+}
+/** Resolve a picker code or BCP-47 tag ("ru", "ru-RU", "Russian") to a language the model lists; unsupported or auto values become null (auto-detect). */
+internal fun omnivoiceLanguage(model: PhoneModel, language: String?): String? {
+    val raw=language?.trim().orEmpty()
+    if(raw.isEmpty()||raw.equals("auto",true)||raw.equals("none",true)) return null
+    if(raw in model.languages) return raw
+    val tag=java.util.Locale.forLanguageTag(raw.replace('_','-'))
+    if(tag.language in model.languages) return tag.language
+    val display=tag.getDisplayLanguage(java.util.Locale.ENGLISH)
+    model.languages.firstOrNull {it.equals(raw,true)||it.equals(display,true)}?.let {return it}
+    val iso=java.util.Locale.getISOLanguages().firstOrNull {java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH).equals(raw,true)||java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH).equals(display,true)}
+    return iso?.takeIf {it in model.languages}
 }
 /** JNI callbacks never surface native diagnostic text or user audio to logs. */
 @androidx.annotation.Keep
@@ -38,8 +54,8 @@ internal object NativeBridge {
     fun load() {System.loadLibrary("vs_omni");System.loadLibrary("vs_llama")}
     external fun omniAbi(): Int
     external fun llamaDevices(): Int
-    external fun designAudio(model: String,codec: String,text: String,instruction: String,seed: Long,control: NativeControl): FloatArray?
-    external fun cloneAudio(model: String, codec: String, text: String, referenceText: String, reference: FloatArray, control: NativeControl): FloatArray?
+    external fun designAudio(model: String,codec: String,text: String,instruction: String,seed: Long,language: String,control: NativeControl): FloatArray?
+    external fun cloneAudio(model: String, codec: String, text: String, referenceText: String, reference: FloatArray, language: String, control: NativeControl): FloatArray?
     external fun translateText(model: String, prompt: String, formatted: Boolean, control: NativeControl): ByteArray?
 }
 
@@ -158,30 +174,32 @@ class PhoneLocalEngine(private val models: ModelDownloads): LocalEngine {
             } finally {stream.release();recognizer.release()}
         }
     }.flowOn(Dispatchers.Default)
-    override suspend fun clone(model: PhoneModel,text: String,reference: LocalAudio,referenceText: String,progress:(Float)->Unit): LocalAudio {
+    override suspend fun clone(model: PhoneModel,text: String,reference: LocalAudio,referenceText: String,progress:(Float)->Unit): LocalAudio = clone(model,text,reference,referenceText,null,progress)
+    override suspend fun clone(model: PhoneModel,text: String,reference: LocalAudio,referenceText: String,language: String?,progress:(Float)->Unit): LocalAudio {
         require(text.isNotBlank()&&reference.sampleRate==24000&&reference.samples.size in 1..720000&&reference.samples.all {it.isFinite()})
         if(model.runtime=="sherpa-onnx") {
             require(model.supportsCloning&&(referenceText.isNotBlank()||model.option("model_type")=="pocket"))
             return sherpaSpeech(model,text,0,1f,null,reference,referenceText,progress)
         }
-        return omniClone(model,text,reference,referenceText,progress)
+        return omniClone(model,text,reference,referenceText,omnivoiceLanguage(model,language),progress)
     }
-    private suspend fun omniClone(model:PhoneModel,text:String,reference:LocalAudio,referenceText:String,progress:(Float)->Unit):LocalAudio=execute(model,"clone",progress) {dir,job ->
+    private suspend fun omniClone(model:PhoneModel,text:String,reference:LocalAudio,referenceText:String,language:String?,progress:(Float)->Unit):LocalAudio=execute(model,"clone",progress) {dir,job ->
         require(text.isNotBlank() && text.length<=20000 && reference.sampleRate==24000 && reference.samples.size in 1..720000 && reference.samples.all {it.isFinite()} && referenceText.isNotBlank())
         NativeBridge.load()
         val codec=model.role(dir,"codec").ifEmpty {model.role(dir,"audio-tokenizer").ifEmpty {model.role(dir,"tokenizer")}}
         if(codec.isBlank()) throw ClientFailure("mobile.local.model_incompatible")
-        val result=NativeBridge.cloneAudio(model.role(dir,"model"),codec,text,referenceText,reference.samples,NativeControl(job,progress) {models.licence.accepted(model)})
+        val result=NativeBridge.cloneAudio(model.role(dir,"model"),codec,text,referenceText,reference.samples,language.orEmpty(),NativeControl(job,progress) {models.licence.accepted(model)})
         job.ensureActive();models.licence.requireAccepted(model)
         LocalAudio(result ?: throw ClientFailure("mobile.local.inference_failed"),24000)
     }
-    override suspend fun design(model: PhoneModel,text: String,instruction: String,seed: Long,progress: (Float)->Unit): LocalAudio = execute(model,"clone",progress) {dir,job ->
+    override suspend fun design(model: PhoneModel,text: String,instruction: String,seed: Long,progress: (Float)->Unit): LocalAudio = design(model,text,instruction,seed,null,progress)
+    override suspend fun design(model: PhoneModel,text: String,instruction: String,seed: Long,language: String?,progress: (Float)->Unit): LocalAudio = execute(model,"clone",progress) {dir,job ->
         require(model.supportsDesign)
         require(text.isNotBlank()&&text.length<=2000&&instruction.length<=2000&&seed>=0)
         NativeBridge.load()
         val codec=model.role(dir,"codec").ifEmpty {model.role(dir,"audio-tokenizer").ifEmpty {model.role(dir,"tokenizer")}}
         if(codec.isBlank()) throw ClientFailure("mobile.local.model_incompatible")
-        val result=NativeBridge.designAudio(model.role(dir,"model"),codec,text,instruction,seed,NativeControl(job,progress) {models.licence.accepted(model)})
+        val result=NativeBridge.designAudio(model.role(dir,"model"),codec,text,instruction,seed,omnivoiceLanguage(model,language).orEmpty(),NativeControl(job,progress) {models.licence.accepted(model)})
         job.ensureActive();models.licence.requireAccepted(model)
         LocalAudio(result ?: throw ClientFailure("mobile.local.inference_failed"),24000)
     }

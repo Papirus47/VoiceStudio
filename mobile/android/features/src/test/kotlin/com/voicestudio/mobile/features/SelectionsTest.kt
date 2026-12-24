@@ -68,4 +68,14 @@ class SelectionsTest {
         assertEquals("1:05",formatDuration(65999))
         assertEquals("61:00",formatDuration(3660000))
     }
+    @Test fun languageSearchAcceptsTagsAndEnglishNames() {
+        assertTrue(languageTagMatches("ru","ru-RU"))
+        assertTrue(languageTagMatches("ru","ru_RU"))
+        assertTrue(languageTagMatches("ru","Russian"))
+        assertTrue(languageTagMatches("pt","pt-BR"))
+        assertTrue(languageTagMatches("zh","zh-Hans-CN"))
+        assertFalse(languageTagMatches("fr","en"))
+        assertFalse(languageTagMatches("en","ru-RU"))
+        assertFalse(languageTagMatches("ru",""))
+    }
 }

@@ -120,7 +120,7 @@ class PhoneStudio(context: Context, private val scope: CoroutineScope, private v
             try {
                 val report: (Float)->Unit={value -> mutable.update {it.copy(progress=value)}}
                 val audio=if(voice==null) engine.synthesize(model,text,speaker,language=language,progress=report)
-                    else engine.clone(model,text,voices.reference(voice),voice.transcript,progress=report)
+                    else engine.clone(model,text,voices.reference(voice),voice.transcript,language,report)
                 val file=withContext(Dispatchers.IO) {
                     val id=java.util.UUID.randomUUID().toString()
                     val output=File(application.noBackupFilesDir,"speech/$id.wav")

@@ -169,8 +169,8 @@ val LocalScreenTitleProvided = staticCompositionLocalOf { false }
         text={ Column(verticalArrangement=Arrangement.spacedBy(VSTheme.gap)) {
             Field("mobile.android.search", query, {query=it})
             val matches=choices.filter {
-                it.title.contains(query,true) || (label=="mobile.settings.language" &&
-                    (it.id.contains(query,true) || it.supporting?.contains(query,true)==true))
+                it.title.contains(query,true) || ((label=="mobile.settings.language"||label=="mobile.speak.language") &&
+                    (it.id.contains(query,true) || languageTagMatches(it.id,query) || languageTagMatches(languageCode(it.id) ?: it.id,query) || it.supporting?.contains(query,true)==true))
             }
             if(matches.isEmpty()) SearchEmpty(query)
             LazyColumn(Modifier.heightIn(max=(VSTokens.SPACING_GAP*20).dp)) {
@@ -210,7 +210,7 @@ val LocalScreenTitleProvided = staticCompositionLocalOf { false }
         Column(verticalArrangement=Arrangement.spacedBy(VSTheme.gap)) {
             val dismissSearch=rememberKeyboardDismiss()
             Field("mobile.android.search",query,{query=it})
-            val matches=choices.filter {it.second.contains(query,true)}
+            val matches=choices.filter {it.second.contains(query,true) || languageTagMatches(it.first,query)}
             if(matches.isEmpty()) SearchEmpty(query)
             LazyColumn(Modifier.heightIn(max=(VSTokens.SPACING_GAP*20).dp)) {
                 items(matches,key={it.first}) {(id,name) ->
@@ -237,6 +237,15 @@ val LocalScreenTitleProvided = staticCompositionLocalOf { false }
     }
 }
 fun languageName(code: String, locale: String): String = Locale.forLanguageTag(code).getDisplayName(Locale.forLanguageTag(locale))
+/** Lets a language search accept a BCP-47 tag such as "ru-RU" or "pt_BR" (or the English name) for a language code. */
+fun languageTagMatches(code: String, query: String): Boolean {
+    val raw=query.trim()
+    if(raw.isEmpty()||code.isEmpty()) return false
+    val tag=raw.replace('_','-')
+    if(tag.equals(code,true) || (tag.contains('-') && tag.startsWith(code+"-",true))) return true
+    val english=Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+    return english.startsWith(raw,true)
+}
 
 /** Shared empty state for every searchable list. */
 @Composable fun SearchEmpty(query: String) {

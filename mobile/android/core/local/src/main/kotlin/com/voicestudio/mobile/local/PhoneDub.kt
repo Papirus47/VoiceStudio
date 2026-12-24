@@ -240,7 +240,7 @@ class PhoneDubPipeline(private val store: PhoneDubStore,private val engine: Loca
                     val render=DubRender(index,cached.sha256,frames.toLong(),target.code,fingerprint,rendered.name,segment.id,dubSegmentScope(segment,target.code),checkpoint.originalHash,referenceIdentity,cloneIdentity)
                     save(checkpoint.copy(renders=checkpoint.renders.filterNot {it.target==target.code&&it.index==index}+render));continue
                 }
-                val generated=engine.clone(clone,requireNotNull(segment.translations[target.code]),reference,referenceText,nativeProgress("mobile.android.stage_render",base,1))
+                val generated=engine.clone(clone,requireNotNull(segment.translations[target.code]),reference,referenceText,target.code.takeIf {clone.runtime=="omnivoice.cpp"},nativeProgress("mobile.android.stage_render",base,1))
                 val fitted=fitTiming(generated,frames)
                 val pending=File(rendered.parentFile,rendered.name+".pending")
                 writePcm(fitted,pending);currentCoroutineContext().ensureActive();authorize()

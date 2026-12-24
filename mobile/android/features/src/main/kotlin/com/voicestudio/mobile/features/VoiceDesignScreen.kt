@@ -37,10 +37,15 @@ private data class DesignedTake(val audio: LocalAudio,val text: String,val instr
     var sourceAttribution by rememberSaveable {mutableStateOf(communityRecipe?.attribution?.let {HashMap(it)})}
     var recipeID by rememberSaveable {mutableStateOf("")}
     var extraInstruction by rememberSaveable {mutableStateOf("")}
+    var language by rememberSaveable {mutableStateOf("auto")}
     var work by remember {mutableStateOf<Job?>(null)}
     var progress by remember {mutableStateOf(0f)}
     val running=work?.isActive==true
     val item=phone.preferredModel(phone.models.filter {it.supportsDesign},vm.phone.ramBytes,prefs.phoneModels["design"])
+    val locale=LocalL10n.current.locale
+    LaunchedEffect(item?.id) {
+        language=item?.let {model->prefs.phoneLanguages["design:"+model.id].takeIf {it=="auto"||it in model.languages} ?: "auto"} ?: "auto"
+    }
     LaunchedEffect(Unit) {
         val failure=vm.failureHandler()
         try {
@@ -75,6 +80,12 @@ private data class DesignedTake(val audio: LocalAudio,val text: String,val instr
             }
             Field("clone.seed_label",seed.toString(),{value->value.toLongOrNull()?.takeIf {it>=0}?.let {seed=it}})
             Secondary("clone.seed_reroll") {seed=kotlin.random.Random.nextLong(0,0x1_0000_0000L)}
+            item?.let {model->
+                ChoicePicker("mobile.speak.language",language,listOf(Choice("auto",tr("languagePicker.auto")))+model.languages.map {Choice(it,languageName(it,locale))}) {
+                    language=it
+                    vm.preference {p->p.copy(phoneLanguages=p.phoneLanguages+("design:"+model.id to it))}
+                }
+            }
             ChoicePicker("mobile.local.model",item?.id.orEmpty(),phone.models.filter {it.supportsDesign}.map {phoneModelChoice(it,vm.phone.ramBytes)}) {id->vm.preference {it.copy(phoneModels=it.phoneModels+("design" to id))}}
         }
         com.voicestudio.mobile.features.models.ModelRamWarning(vm,listOfNotNull(item))
@@ -85,12 +96,12 @@ private data class DesignedTake(val audio: LocalAudio,val text: String,val instr
             Secondary("common.cancel") {work?.cancel()}
         } else Action("mobile.speak.generate",script.isNotBlank()&&script.length<=2000&&categories.isNotEmpty()&&item?.let {phone.canRun(it)}==true) {
             val failure=vm.failureHandler()
-            val text=script;val instruction=(categories.mapNotNull {traits[it.id]}.filter {it.isNotEmpty()}+listOf(extraInstruction).filter {it.isNotEmpty()}).joinToString(", ");val selectedSeed=seed
+            val text=script;val instruction=(categories.mapNotNull {traits[it.id]}.filter {it.isNotEmpty()}+listOf(extraInstruction).filter {it.isNotEmpty()}).joinToString(", ");val selectedSeed=seed;val selectedLanguage=language
             val producer=requireNotNull(item)
             take=null;saved=false;progress=0f
             work=scope.launch {
                 try {
-                    val audio=vm.phone.engine.design(producer,text,instruction,selectedSeed) {progress=it}
+                    val audio=vm.phone.engine.design(producer,text,instruction,selectedSeed,selectedLanguage) {progress=it}
                     val file=File(context.cacheDir,"voice-design/${UUID.randomUUID()}.wav")
                     withContext(Dispatchers.IO) {file.parentFile!!.mkdirs();markSynthetic(audio,file)}
                     take=DesignedTake(audio,text,instruction,selectedSeed,producer,file)

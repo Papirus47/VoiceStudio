@@ -140,8 +140,20 @@ internal fun chooseSpeakModel(models: List<PhoneModel>,installed: Set<String>,ch
             val validSpeaker=voice!=null||speaker.toIntOrNull()?.let {it in 0 until speakers}==true
             LaunchedEffect(selected?.id,speakers) {if(voice==null&&!validSpeaker) speaker=if(selected?.requiresReference==true) "" else "0"}
             var language by rememberSaveable {mutableStateOf("en")}
-            LaunchedEffect(selected?.id,voice?.id) {language=if(voice!=null||selected?.capability=="clone") "auto" else language.takeIf {it in selected?.languages.orEmpty()} ?: selected?.languages?.firstOrNull().orEmpty()}
-            val languageChoices=if(voice!=null||selected?.capability=="clone") listOf(Choice("auto",tr("languagePicker.auto"))) else selected?.languages.orEmpty().map {Choice(it,languageName(it,LocalL10n.current.locale))}
+            val locale = LocalL10n.current.locale
+            val omni = selected?.runtime=="omnivoice.cpp"
+            LaunchedEffect(selected?.id,voice?.id) {
+                language=when {
+                    omni -> prefs.phoneLanguages[selected?.id].takeIf {it=="auto"||it in selected?.languages.orEmpty()} ?: "auto"
+                    voice!=null||selected?.capability=="clone" -> "auto"
+                    else -> language.takeIf {it in selected?.languages.orEmpty()} ?: selected?.languages?.firstOrNull().orEmpty()
+                }
+            }
+            val languageChoices=when {
+                omni -> listOf(Choice("auto",tr("languagePicker.auto")))+selected?.languages.orEmpty().map {Choice(it,languageName(it,locale))}
+                voice!=null||selected?.capability=="clone" -> listOf(Choice("auto",tr("languagePicker.auto")))
+                else -> selected?.languages.orEmpty().map {Choice(it,languageName(it,locale))}
+            }
             Screen(bottomBar={
                 if(selected!=null&&!phone.canRun(selected)) {
                     com.voicestudio.mobile.features.models.MissingModelsCard(vm,"mobile.tabs.speak",listOf(selected),prominent=true)
@@ -163,7 +175,10 @@ internal fun chooseSpeakModel(models: List<PhoneModel>,installed: Set<String>,ch
                         vm.preference {prefs -> prefs.copy(phoneModels=prefs.phoneModels+(speakModelKey(if(voice!=null&&chosen.supportsCloning) "clone" else "tts") to id)+(if(chosen.supportsCloning) mapOf("speak-clone" to id) else emptyMap()))}
                     }
                     HorizontalDivider(color=role("border"))
-                    ChoicePicker("mobile.speak.language",language,languageChoices) {language=it}
+                    ChoicePicker("mobile.speak.language",language,languageChoices) {
+                        language=it
+                        if(omni&&selected!=null) vm.preference {p->p.copy(phoneLanguages=p.phoneLanguages+(selected.id to it))}
+                    }
                 }
                 com.voicestudio.mobile.features.models.ModelRamWarning(vm,listOfNotNull(selected))
                 if(selected?.requiresReference==true&&voice==null) {
