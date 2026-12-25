@@ -18,10 +18,7 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_voicestudio_mobile_local_Nativ
     params.mg_num_step=t.storage.size()<=120?16:32;
     // Empty or "auto" lets omnivoice.cpp detect the language from the text.
     params.lang=(!l.storage.empty()&&l.storage!="auto"&&l.storage!="Auto")?l.chars:nullptr;
-    params.ref_audio_24k=ref.data();params.ref_n_samples=ref.size();
-    // Do not cancel the native runtime: its cancellation cleanup closes fd 0
-    // under Android's fdsan and aborts the process. A cancelled coroutine
-    // discards the result after the call returns instead.
+    params.ref_audio_24k=ref.data();params.ref_n_samples=ref.size();params.cancel=Control::cancelled;params.cancel_user_data=&ctl;
     ov_audio audio{};auto status=ov_synthesize(context.get(),&params,&audio);
     jfloatArray result=nullptr;
     if(status==OV_STATUS_OK&&!Control::cancelled(&ctl)){result=e->NewFloatArray(audio.n_samples);e->SetFloatArrayRegion(result,0,audio.n_samples,audio.samples);ctl.progress(1.f);}
@@ -40,6 +37,7 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_voicestudio_mobile_local_Nativ
     ov_tts_params params{};ov_tts_default_params(&params);params.text=t.chars;params.instruct=i.chars;params.mg_seed=static_cast<uint64_t>(seed);
     params.mg_num_step=t.storage.size()<=120?16:32;
     params.lang=(!l.storage.empty()&&l.storage!="auto"&&l.storage!="Auto")?l.chars:nullptr;
+    params.cancel=Control::cancelled;params.cancel_user_data=&ctl;
     ov_audio audio{};auto status=ov_synthesize(context.get(),&params,&audio);
     jfloatArray result=nullptr;
     if(status==OV_STATUS_OK&&!Control::cancelled(&ctl)){result=e->NewFloatArray(audio.n_samples);e->SetFloatArrayRegion(result,0,audio.n_samples,audio.samples);ctl.progress(1.f);}
