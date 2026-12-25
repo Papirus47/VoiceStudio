@@ -3,6 +3,17 @@
 #include <string>
 #include <cstdint>
 #include <atomic>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+// Android can leave a process without stdin. A native runtime that opens a file
+// then gets fd 0 and closes it later trips fdsan; make sure 0-2 exist first.
+inline void ensure_std_fds() {
+    for(int fd=0;fd<=2;++fd) if(fcntl(fd,F_GETFD)==-1&&errno==EBADF) {
+        int n=open("/dev/null",O_RDWR);
+        if(n>=0) {if(n!=fd){dup2(n,fd);close(n);}}
+    }
+}
 // JNI modified UTF-8 encodes supplementary characters differently. Convert
 // UTF-16 explicitly so model tokenizers receive standard UTF-8, including emoji.
 struct Utf8 {
