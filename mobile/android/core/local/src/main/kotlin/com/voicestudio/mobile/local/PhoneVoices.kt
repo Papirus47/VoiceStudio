@@ -61,14 +61,20 @@ class PhoneVoiceStore(private val root: File) {
         val id=UUID.randomUUID().toString()
         val dir=directory(id).apply {mkdirs()}
         try {
-            val audio=decoder.decode(source,File(dir,"reference.pcm"),30) {progress(it*.25f)}
-            val transcript=engine.transcribe(asr,audio.read(0,audio.frames.toInt())) {progress(.25f+it*.25f)}.trim()
+            val decoded=decoder.decode(source,File(dir,"reference-source.pcm"),30) {progress(it*.25f)}
+            // OmniVoice's reference encoder runs on the phone CPU. Its own
+            // guidance is 5-15 seconds of speech; a 30-second clip only adds
+            // minutes to the preview without improving the clone.
+            val audio=if(cloneModel.runtime=="omnivoice.cpp") decoded.clip(0.0,minOf(15.0,decoded.frames.toDouble()/24000.0)) else decoded.read(0,decoded.frames.toInt())
+            File(dir,"reference-source.pcm").delete()
+            writePcm(audio,File(dir,"reference.pcm"))
+            val transcript=engine.transcribe(asr,audio) {progress(.25f+it*.25f)}.trim()
             if(transcript.isEmpty()) throw ClientFailure("mobile.simple.no_speech")
-            writeReferenceWave(audio.read(0,audio.frames.toInt()),File(dir,"reference.wav"))
+            writeReferenceWave(audio,File(dir,"reference.wav"))
             // OmniVoice spends minutes on a 100-character preview on a phone; a
             // shorter sample still lets the user judge the clone.
             val previewText=clonePreviewText(transcript,if(cloneModel.runtime=="omnivoice.cpp") OMNI_CLONE_PREVIEW_CHARS else CLONE_PREVIEW_CHARS)
-            val preview=engine.clone(cloneModel,previewText,audio.read(0,audio.frames.toInt()),transcript,language) {progress(.5f+it*.5f)}
+            val preview=engine.clone(cloneModel,previewText,audio,transcript,language) {progress(.5f+it*.5f)}
             require(preview.sampleRate>0&&preview.samples.isNotEmpty()&&preview.samples.all {it.isFinite()})
             markSynthetic(preview,File(dir,"preview.wav"))
             currentCoroutineContext().ensureActive()

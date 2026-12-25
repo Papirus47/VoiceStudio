@@ -13,6 +13,28 @@ ninja="$sdk/cmake/3.22.1/bin/ninja"
 toolchains=("$ndk/toolchains/llvm/prebuilt/"*)
 toolchain="${toolchains[0]}"
 omni_commit="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["omnivoice.cpp"]["source"]["commit"])' "$root/../pins.json")"
+# omnivoice.cpp assumes x86-style SMT and uses half the logical cores. Phones
+# list each big and little core separately, so use all of them on arm64.
+python3 - "$root/build/sources/omnivoice.cpp-$omni_commit/src/backend.h" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+old = """static int backend_cpu_n_threads(void) {
+    int n = (int) std::thread::hardware_concurrency() / 2;
+    return n > 0 ? n : 1;
+}"""
+new = """static int backend_cpu_n_threads(void) {
+#if defined(__aarch64__)
+    int n = (int) std::thread::hardware_concurrency();
+#else
+    int n = (int) std::thread::hardware_concurrency() / 2;
+#endif
+    return n > 0 ? n : 1;
+}"""
+if old not in text:
+    raise SystemExit('omnivoice.cpp backend thread heuristic changed')
+path.write_text(text.replace(old, new))
+PY
 llama_commit="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["llama.cpp"]["source"]["commit"])' "$root/../pins.json")"
 for abi in arm64-v8a x86_64; do
     common=(-G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_KLEIDIAI=OFF -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384)

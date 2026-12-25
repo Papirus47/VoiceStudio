@@ -61,7 +61,12 @@ import java.io.File
     val recorder=remember {SampleRecorder(context)}
     LaunchedEffect(Unit) {sample?.let {if(!File(it).exists()) sample=null}}
     DisposableEffect(lifecycle) {
-        val observer=LifecycleEventObserver {_,event -> if(event==Lifecycle.Event.ON_STOP) {vm.phone.interruptInference();if(cloning) vm.cancelClone();if(recording) {recorder.discard();recording=false;sample=null}}}
+        val observer=LifecycleEventObserver {_,event -> if(event==Lifecycle.Event.ON_STOP) {
+            // A phone clone can run for minutes: leaving the screen must not
+            // throw it away. Other on-device work still stops with the screen.
+            if(location==RunLocation.COMPUTER) {if(cloning) vm.cancelClone()} else if(!cloning) vm.phone.interruptInference()
+            if(recording) {recorder.discard();recording=false;sample=null}
+        }}
         lifecycle.lifecycle.addObserver(observer)
         onDispose {
             lifecycle.lifecycle.removeObserver(observer);if(cloning) vm.cancelClone();if(recording) recorder.discard()
@@ -117,6 +122,12 @@ import java.io.File
         if(cloning) {
         if(location!=RunLocation.COMPUTER) {
             Text(tr("mobile.calls.clone_hint"),color=role("textMuted"))
+            model?.takeIf {it.runtime=="omnivoice.cpp"}?.let {m ->
+                ChoicePicker("mobile.speak.language",cloneLanguage ?: "auto",
+                    listOf(Choice("auto",tr("languagePicker.auto")))+m.languages.map {Choice(it,languageName(it,LocalL10n.current.locale))}) { language ->
+                    vm.preference {p->p.copy(phoneLanguages=p.phoneLanguages+(m.id to language))}
+                }
+            }
             if(!cloneReady) MissingModelsCard(vm,"mobile.tabs.voices",listOfNotNull(model,asr))
             ModelRamWarning(vm,listOfNotNull(model,asr))
             Secondary("mobile.simple.more") {more=!more}

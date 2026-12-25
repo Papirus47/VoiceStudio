@@ -12,6 +12,9 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_voicestudio_mobile_local_Nativ
     if(!context){fail(e);return nullptr;} ctl.progress(0.2f);
     std::vector<float> ref(e->GetArrayLength(reference));e->GetFloatArrayRegion(reference,0,ref.size(),ref.data());
     ov_tts_params params{};ov_tts_default_params(&params);params.text=t.chars;params.ref_text=r.chars;
+    // Short texts (a clone preview, a short line) do not need the full 32-step
+    // schedule; halving it keeps slow phones from sitting on one bar for minutes.
+    params.mg_num_step=t.storage.size()<=120?16:32;
     // Empty or "auto" lets omnivoice.cpp detect the language from the text.
     params.lang=(!l.storage.empty()&&l.storage!="auto"&&l.storage!="Auto")?l.chars:nullptr;
     params.ref_audio_24k=ref.data();params.ref_n_samples=ref.size();params.cancel=Control::cancelled;params.cancel_user_data=&ctl;
@@ -30,6 +33,7 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_voicestudio_mobile_local_Nativ
     std::unique_ptr<ov_context,decltype(&ov_free)> context(ov_init(&init),ov_free);
     if(!context){fail(e);return nullptr;} ctl.progress(.2f);
     ov_tts_params params{};ov_tts_default_params(&params);params.text=t.chars;params.instruct=i.chars;params.mg_seed=static_cast<uint64_t>(seed);
+    params.mg_num_step=t.storage.size()<=120?16:32;
     params.lang=(!l.storage.empty()&&l.storage!="auto"&&l.storage!="Auto")?l.chars:nullptr;
     params.cancel=Control::cancelled;params.cancel_user_data=&ctl;
     ov_audio audio{};auto status=ov_synthesize(context.get(),&params,&audio);
