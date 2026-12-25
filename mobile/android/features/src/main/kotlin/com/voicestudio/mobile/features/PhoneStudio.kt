@@ -145,7 +145,7 @@ class PhoneStudio(context: Context, private val scope: CoroutineScope, private v
         generationFile(item).delete();File(application.noBackupFilesDir,"speech/${item.id}.json").delete()
         mutable.update {it.copy(recent=history(),audio=it.audio?.takeUnless {file -> file==generationFile(item)})}
     }}
-    fun clone(name: String, file: File, model: PhoneModel, cloneModel: PhoneModel, consent: Boolean, created: ()->Unit = {}) {
+    fun clone(name: String, file: File, model: PhoneModel, cloneModel: PhoneModel, consent: Boolean, language: String? = null, created: ()->Unit = {}) {
         val observation=AutomaticDiagnostics.observeConsent()
         if(inference?.isActive==true) {failed(ClientFailure("mobile.android.operation_busy"),observation);return}
         inferenceIsClone=true;cloneSaved=false
@@ -153,7 +153,7 @@ class PhoneStudio(context: Context, private val scope: CoroutineScope, private v
             val job=coroutineContext[Job]
             mutable.update {it.copy(progress=0f,interrupted=false)}
             try {
-                voices.create(name,file,consent,model,cloneModel,engine,decoder,progress={p -> mutable.update {it.copy(progress=p)}})
+                voices.create(name,file,consent,model,cloneModel,engine,decoder,progress={p -> mutable.update {it.copy(progress=p)}},language=language)
                 // The voice is saved: a cancel or an interruption from here on must not turn it into a failed or interrupted
                 // clone (Retry would make a duplicate). Progress stays up so the editor remains busy until cleanup ends.
                 cloneSaved=true
@@ -165,8 +165,8 @@ class PhoneStudio(context: Context, private val scope: CoroutineScope, private v
                     if(job?.isActive==true) created()
                 }
             }
-            catch(e:CancellationException) {throw e} catch(e:Exception) {ensureActive();failed(e,observation) {clone(name,file,model,cloneModel,consent,created)}}
-            catch(e:Throwable) {ensureActive();failed(ClientFailure(if(e is LinkageError) "mobile.local.runtime_failed" else "mobile.local.inference_failed"),observation) {clone(name,file,model,cloneModel,consent,created)}}
+            catch(e:CancellationException) {throw e} catch(e:Exception) {ensureActive();failed(e,observation) {clone(name,file,model,cloneModel,consent,language,created)}}
+            catch(e:Throwable) {ensureActive();failed(ClientFailure(if(e is LinkageError) "mobile.local.runtime_failed" else "mobile.local.inference_failed"),observation) {clone(name,file,model,cloneModel,consent,language,created)}}
             finally {clearProgress(coroutineContext[Job])}
         }
     }

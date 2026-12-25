@@ -56,7 +56,7 @@ class PhoneVoiceStore(private val root: File) {
         }.sortedByDescending {it.createdAt}
     }}
     suspend fun create(name: String, source: File, consent: Boolean, asr: PhoneModel, cloneModel: PhoneModel, engine: LocalEngine,
-        decoder: AudioDecoder = AndroidAudioDecoder(), progress: (Float)->Unit = {}): PhoneVoice = withContext(Dispatchers.IO) {
+        decoder: AudioDecoder = AndroidAudioDecoder(), progress: (Float)->Unit = {}, language: String? = null): PhoneVoice = withContext(Dispatchers.IO) {
         require(consent&&asr.capability=="asr"&&cloneModel.supportsCloning&&name.trim().isNotEmpty()&&name.length<=200)
         val id=UUID.randomUUID().toString()
         val dir=directory(id).apply {mkdirs()}
@@ -65,7 +65,10 @@ class PhoneVoiceStore(private val root: File) {
             val transcript=engine.transcribe(asr,audio.read(0,audio.frames.toInt())) {progress(.25f+it*.25f)}.trim()
             if(transcript.isEmpty()) throw ClientFailure("mobile.simple.no_speech")
             writeReferenceWave(audio.read(0,audio.frames.toInt()),File(dir,"reference.wav"))
-            val preview=engine.clone(cloneModel,clonePreviewText(transcript),audio.read(0,audio.frames.toInt()),transcript) {progress(.5f+it*.5f)}
+            // OmniVoice spends minutes on a 100-character preview on a phone; a
+            // shorter sample still lets the user judge the clone.
+            val previewText=clonePreviewText(transcript,if(cloneModel.runtime=="omnivoice.cpp") OMNI_CLONE_PREVIEW_CHARS else CLONE_PREVIEW_CHARS)
+            val preview=engine.clone(cloneModel,previewText,audio.read(0,audio.frames.toInt()),transcript,language) {progress(.5f+it*.5f)}
             require(preview.sampleRate>0&&preview.samples.isNotEmpty()&&preview.samples.all {it.isFinite()})
             markSynthetic(preview,File(dir,"preview.wav"))
             currentCoroutineContext().ensureActive()
@@ -114,6 +117,8 @@ class PhoneVoiceStore(private val root: File) {
 
 /** Longest preview a new phone clone speaks, in characters (about five seconds of speech). */
 internal const val CLONE_PREVIEW_CHARS=100
+/** OmniVoice previews are diffusion-decoded on the phone CPU, so they speak less. */
+internal const val OMNI_CLONE_PREVIEW_CHARS=40
 /**
  * The words a new clone's preview speaks: the start of the sample's transcript,
  * cut at a sentence or word end. Synthesis time on the phone grows with the

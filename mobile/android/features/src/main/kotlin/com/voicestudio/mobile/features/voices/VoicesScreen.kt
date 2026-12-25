@@ -36,6 +36,7 @@ import java.io.File
     val running=state.busy||phone.progress!=null
     val preferences by vm.preferences.collectAsState()
     val asr=phone.preferredModel(phone.models.filter {it.capability=="asr"},vm.phone.ramBytes,preferences.phoneModels["clone-asr"])
+    val cloneLanguage=model?.let {preferences.phoneLanguages[it.id]}?.takeUnless {it=="auto"}
     val cloneReady=model?.let {it.capability=="clone"&&phone.canRun(it)}==true&&asr?.let {phone.canRun(it)}==true
     val profiles=phone.voices.map {Profile("phone:"+it.id,it.name,audioUrl=it.id)}+state.profiles
     fun local(profile: Profile)=phone.voices.firstOrNull {"phone:"+it.id==profile.id}
@@ -92,16 +93,18 @@ import java.io.File
         Column(verticalArrangement=Arrangement.spacedBy(VSTheme.gap)) {
             Action("mobile.voices.new_clone",permission&&sample!=null&&name.isNotBlank()&&!running&&!recording&&(location==RunLocation.COMPUTER||cloneReady)) {
                 if(location==RunLocation.COMPUTER) vm.clone(name,File(sample!!),hasConsent={permission&&cloning}) {if(cloning) {sample=null;name="";permission=false;cloning=false;onCreated()}}
-                else vm.phone.clone(name,File(sample!!),asr!!,model!!,permission) {sample=null;name="";permission=false;cloning=false;onCreated()}
+                else vm.phone.clone(name,File(sample!!),asr!!,model!!,permission,language=cloneLanguage) {sample=null;name="";permission=false;cloning=false;onCreated()}
             }
             if(phone.interrupted) {
                 ErrorMessage("mobile.android.clone_interrupted")
                 Action("mobile.simple.retry",permission&&sample?.let {File(it).isFile}==true&&name.isNotBlank()&&!running&&!recording&&cloneReady) {
-                    vm.phone.clone(name,File(sample!!),asr!!,model!!,permission) {sample=null;name="";permission=false;cloning=false;onCreated()}
+                    vm.phone.clone(name,File(sample!!),asr!!,model!!,permission,language=cloneLanguage) {sample=null;name="";permission=false;cloning=false;onCreated()}
                 }
             }
             phone.progress?.let {p ->
-                LinearProgressIndicator(progress={p},modifier=Modifier.fillMaxWidth().semantics {contentDescription=progressLabel})
+                if(p>=.5f) Text(tr("clone.generating_status"),style=MaterialTheme.typography.bodyMedium,color=role("textMuted"))
+                if(p>=.5f) LinearProgressIndicator(modifier=Modifier.fillMaxWidth().semantics {contentDescription=progressLabel})
+                else LinearProgressIndicator(progress={p},modifier=Modifier.fillMaxWidth().semantics {contentDescription=progressLabel})
             }
             if(state.busy) LinearProgressIndicator(modifier=Modifier.fillMaxWidth().semantics {contentDescription=progressLabel})
             Secondary("common.cancel",!recording) {vm.phone.cancelInference();vm.cancelClone();cloning=false;sample?.let {File(it).delete()};sample=null;onCancel()}
@@ -148,7 +151,12 @@ import java.io.File
             Box(Modifier.weight(1f)) {Field("mobile.voices.search",query,{query=it})}
             IconAction("common.refresh",Icons.Default.Refresh,!state.busy,onClick=vm::refresh)
         }
-        phone.progress?.let {p -> LinearProgressIndicator(progress={p},modifier=Modifier.fillMaxWidth());Secondary("common.cancel") {vm.phone.cancelInference()}}
+        phone.progress?.let {p ->
+            if(p>=.5f) Text(tr("clone.generating_status"),style=MaterialTheme.typography.bodyMedium,color=role("textMuted"))
+            if(p>=.5f) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress={p},modifier=Modifier.fillMaxWidth())
+            Secondary("common.cancel") {vm.phone.cancelInference()}
+        }
         val matches=profiles.filter {it.name.contains(query,true)}
         if(query.isNotBlank() && matches.isEmpty()) SearchEmpty(query)
         else if(state.catalogLoading) InlineLoading()
