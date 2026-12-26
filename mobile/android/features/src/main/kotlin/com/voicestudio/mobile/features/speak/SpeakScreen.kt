@@ -135,7 +135,8 @@ internal fun chooseSpeakModel(models: List<PhoneModel>,installed: Set<String>,ch
                     } catch(e:CancellationException) {throw e} catch(e:Exception) {failure(e)} finally {exporting=false;exportJob=null}
                 }
             }
-            DisposableEffect(Unit) {onDispose {vm.phone.cancelInference()}}
+            val activity=remember(context) {generateSequence(context) {(it as? android.content.ContextWrapper)?.baseContext}.firstNotNullOfOrNull {it as? android.app.Activity}}
+            DisposableEffect(Unit) {onDispose {if(activity?.isChangingConfigurations!=true) vm.phone.cancelInference()}}
             val speakers=if(selected?.requiresReference==true) 0 else selected?.option("num_speakers",selected.option("speaker_count","1"))?.toIntOrNull()?.coerceIn(1,128) ?: 1
             val validSpeaker=voice!=null||speaker.toIntOrNull()?.let {it in 0 until speakers}==true
             LaunchedEffect(selected?.id,speakers) {if(voice==null&&!validSpeaker) speaker=if(selected?.requiresReference==true) "" else "0"}

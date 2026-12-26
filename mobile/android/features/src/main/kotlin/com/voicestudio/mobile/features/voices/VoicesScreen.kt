@@ -69,10 +69,13 @@ import java.io.File
         }}
         lifecycle.lifecycle.addObserver(observer)
         onDispose {
-            lifecycle.lifecycle.removeObserver(observer);if(cloning) vm.cancelClone();if(recording) recorder.discard()
-            // Rotation and other configuration changes recreate the screen: keep the saved draft and the interrupted notice for Retry.
-            if(activity?.isChangingConfigurations==true) vm.phone.interruptInference()
-            else {cloning=false;sample?.let {File(it).delete()};sample=null;vm.phone.cancelInference()}
+            lifecycle.lifecycle.removeObserver(observer)
+            if(recording) {recorder.discard();recording=false;sample=null}
+            // Rotation recreates the screen, not the job: keep the clone and the
+            // draft. Only leaving the screen for good cancels the work.
+            if(activity?.isChangingConfigurations==true) return@onDispose
+            if(cloning) vm.cancelClone()
+            cloning=false;sample?.let {File(it).delete()};sample=null;vm.phone.cancelInference()
         }
     }
     val view=LocalView.current
